@@ -1,26 +1,99 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * LendLoop design tokens.
+ * A workshop pegboard (cool sage hardboard, manila inventory tags) and a quiet
+ * ledger everywhere else. One typeface, Archivo, used at three widths:
+ * expanded for headings, normal for reading, condensed for tags and labels.
+ */
+@theme {
+  --color-paper: #f2f3ee;
+  --color-surface: #fbfbf8;
+  --color-ink: #1c2833;
+  --color-graphite: #56626b;
+  --color-rule: #d9ddd3;
+  --color-peg: #c5cdbf;
+  --color-peg-hole: #97a291;
+  --color-manila: #e9d6a3;
+  --color-manila-edge: #cdb67c;
+
+  --color-available: #2e7d4f;
+  --color-loaned: #2d5e8c;
+  --color-overdue: #b8432e;
+  --color-pending: #9a6210;
+
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+  ::selection {
+    background: var(--color-manila);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-loaned);
+    outline-offset: 2px;
+    border-radius: 3px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@utility font-expanded {
+  font-stretch: 125%;
+}
+@utility font-condensed {
+  font-stretch: 80%;
+}
+
+/* Perforated hardboard. */
+@utility pegboard {
+  background-color: var(--color-peg);
+  background-image: radial-gradient(circle, var(--color-peg-hole) 2.4px, transparent 2.9px);
+  background-size: 26px 26px;
+  background-position: 13px 13px;
+}
+
+/* Shipping-tag silhouette: clipped corners on the hole end. */
+@utility tag-shape {
+  clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+}
+
+@keyframes tag-swing {
+  0% {
+    transform: rotate(calc(var(--tilt) - 9deg));
+  }
+  45% {
+    transform: rotate(calc(var(--tilt) + 4deg));
+  }
+  75% {
+    transform: rotate(calc(var(--tilt) - 1.5deg));
+  }
+  100% {
+    transform: rotate(var(--tilt));
+  }
+}
+
+.hanging-tag {
+  transform: rotate(var(--tilt));
+  transform-origin: 22px 50%;
+  animation: tag-swing 900ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
+  animation-delay: var(--delay);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hanging-tag {
+    animation: none;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(28 40 51 / 0.45);
 }

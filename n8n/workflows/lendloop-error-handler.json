@@ -1,0 +1,181 @@
+{
+  "id": "llErrorHandler01",
+  "name": "LendLoop · Error handler",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Error handler\nSet as the error workflow of both LendLoop workflows. Runs when a run fails after its node-level retries.\n\n- Emails the team (ALERT_EMAIL) with the workflow, node, message and a link to the execution.\n- Records the failure in Convex (signed, idempotent per execution), where admins see it under **Admin > Automation**.\n\nEach branch continues on error, so one channel failing does not stop the other.",
+        "height": 320,
+        "width": 400
+      },
+      "id": "e6a3f4b1-3003-4f80-9d30-000000000001",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-520, -160]
+    },
+    {
+      "parameters": {},
+      "id": "e6a3f4b1-3003-4f80-9d30-000000000002",
+      "name": "When a LendLoop run fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f7b4a5c2-0001-4000-8000-000000000001",
+              "name": "convexSiteUrl",
+              "value": "http://host.docker.internal:3211",
+              "type": "string"
+            },
+            {
+              "id": "f7b4a5c2-0001-4000-8000-000000000002",
+              "name": "alertEmail",
+              "value": "ops@lendloop.local",
+              "type": "string"
+            },
+            {
+              "id": "f7b4a5c2-0001-4000-8000-000000000003",
+              "name": "workflowName",
+              "value": "={{ $json.workflow?.name ?? 'Unknown workflow' }}",
+              "type": "string"
+            },
+            {
+              "id": "f7b4a5c2-0001-4000-8000-000000000004",
+              "name": "executionId",
+              "value": "={{ $json.execution?.id ? String($json.execution.id) : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f7b4a5c2-0001-4000-8000-000000000005",
+              "name": "executionUrl",
+              "value": "={{ $json.execution?.url ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f7b4a5c2-0001-4000-8000-000000000006",
+              "name": "failedNode",
+              "value": "={{ $json.execution?.lastNodeExecuted ?? $json.trigger?.error?.node?.name ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "f7b4a5c2-0001-4000-8000-000000000007",
+              "name": "message",
+              "value": "={{ ($json.execution?.error?.message ?? $json.trigger?.error?.message ?? 'Unknown error').slice(0, 500) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e6a3f4b1-3003-4f80-9d30-000000000003",
+      "name": "Config and failure details",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "LendLoop alerts <alerts@lendloop.local>",
+        "toEmail": "={{ $json.alertEmail }}",
+        "subject": "=[LendLoop] \"{{ $json.workflowName }}\" failed",
+        "emailFormat": "text",
+        "text": "=The n8n workflow \"{{ $json.workflowName }}\" failed after its retries.\n\nNode: {{ $json.failedNode || 'unknown' }}\nError: {{ $json.message }}\nExecution: {{ $json.executionUrl || $json.executionId || 'n/a' }}\n\nThe failure is also listed in LendLoop under Admin > Automation.\n\nTo recover: a failed request email can be resent from Admin > Automation (Resend). Failed overdue reminders are retried by the next run of the reminder workflow, or run it again now: borrowers already reminded today are skipped.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "e6a3f4b1-3003-4f80-9d30-000000000004",
+      "name": "Alert the team",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [440, -100],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "smtp": {
+          "id": "llSmtpMailpit001",
+          "name": "LendLoop · SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sign",
+        "useJson": true,
+        "claimsJson": "={{ JSON.stringify({ iss: 'lendloop-n8n', aud: 'lendloop-convex', scope: 'automation-events:write', exp: Math.floor(Date.now() / 1000) + 300, data: { workflowName: $json.workflowName, executionId: $json.executionId || null, executionUrl: $json.executionUrl || null, failedNode: $json.failedNode || null, message: $json.message } }) }}",
+        "options": {}
+      },
+      "id": "e6a3f4b1-3003-4f80-9d30-000000000005",
+      "name": "Sign failure report",
+      "type": "n8n-nodes-base.jwt",
+      "typeVersion": 1,
+      "position": [440, 100],
+      "credentials": {
+        "jwtAuth": {
+          "id": "llJwtN8n2Convex1",
+          "name": "LendLoop · n8n → Convex (HS256)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config and failure details').first().json.convexSiteUrl }}/n8n/workflow-failures",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.token }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "e6a3f4b1-3003-4f80-9d30-000000000006",
+      "name": "Record in LendLoop",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 100],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "When a LendLoop run fails": {
+      "main": [[{ "node": "Config and failure details", "type": "main", "index": 0 }]]
+    },
+    "Config and failure details": {
+      "main": [
+        [
+          { "node": "Alert the team", "type": "main", "index": 0 },
+          { "node": "Sign failure report", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Sign failure report": {
+      "main": [[{ "node": "Record in LendLoop", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}

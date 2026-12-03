@@ -1,0 +1,81 @@
+# Local automation stack for LendLoop: n8n + Mailpit (a local inbox).
+#
+#   cd n8n && docker compose up -d
+#   n8n editor:   http://localhost:5678
+#   Mailpit inbox: http://localhost:8025
+#
+# Secrets come from n8n/.env (git-ignored; see .env.example). Only the
+# one-shot `n8n-provision` service sees the signing secrets: it stores them
+# as encrypted n8n credentials. The long-running `n8n` service only gets
+# N8N_ENCRYPTION_KEY.
+
+name: lendloop
+
+x-n8n-image: &n8n-image n8nio/n8n:2.27.4
+
+services:
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025" # web inbox
+    environment:
+      MP_MAX_MESSAGES: 500
+
+  n8n-provision:
+    image: *n8n-image
+    entrypoint: ["/bin/sh", "/provision/provision.sh"]
+    restart: "no"
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in n8n/.env}
+      CONVEX_TO_N8N_SIGNING_SECRET: ${CONVEX_TO_N8N_SIGNING_SECRET:?Set it in n8n/.env}
+      N8N_TO_CONVEX_SIGNING_SECRET: ${N8N_TO_CONVEX_SIGNING_SECRET:?Set it in n8n/.env}
+      CONVEX_SITE_URL: ${CONVEX_SITE_URL:-http://host.docker.internal:3211}
+      ALERT_EMAIL: ${ALERT_EMAIL:-ops@lendloop.local}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflows:/workflows:ro
+      - ./provision.sh:/provision/provision.sh:ro
+
+  n8n:
+    image: *n8n-image
+    restart: unless-stopped
+    depends_on:
+      n8n-provision:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    ports:
+      - "127.0.0.1:5678:5678" # bound to localhost only
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in n8n/.env}
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-UTC}
+      TZ: ${GENERIC_TIMEZONE:-UTC}
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      N8N_EDITOR_BASE_URL: http://localhost:5678/
+      # Plain http on localhost only. Remove behind HTTPS in any shared environment.
+      N8N_SECURE_COOKIE: "false"
+      # Expressions and Code nodes cannot read process env vars: secrets live in credentials.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # Execution logs contain recipient emails: keep them 7 days, not forever.
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:
